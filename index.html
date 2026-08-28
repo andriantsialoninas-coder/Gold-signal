@@ -1,0 +1,735 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="theme-color" content="#0A0A0B" />
+<title>GOLD Signal</title>
+<link rel="icon" href="data:," />
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,500;0,9..144,600;1,9..144,500&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+<script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+<script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://unpkg.com/lucide@latest"></script>
+<style>
+  html, body { background: #0A0A0B; margin: 0; padding: 0; min-height: 100%; overscroll-behavior: none; }
+  #root { min-height: 100vh; background: #0A0A0B; }
+  body { font-family: 'Inter', ui-sans-serif, system-ui; }
+  .font-serif { font-family: 'Fraunces', serif; }
+  .font-mono { font-family: 'JetBrains Mono', monospace; }
+  ::selection { background: #F0B42933; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+
+<script type="text/babel" data-presets="react">
+const { useState, useRef, useEffect } = React;
+
+function LIcon({ name, size = 16, className = "", strokeWidth = 2 }) {
+  const ref = useRef(null);
+  useEffect(() => {
+    if (ref.current && window.lucide && window.lucide.icons[name]) {
+      ref.current.innerHTML = window.lucide.icons[name].toSvg({
+        width: size, height: size, "stroke-width": strokeWidth,
+      });
+    }
+  }, [name, size, strokeWidth]);
+  return <span ref={ref} className={`inline-flex shrink-0 ${className}`} style={{ lineHeight: 0 }} />;
+}
+
+const BROKERS = ["Just Market", "Autre courtier (à préciser)"];
+const ORDER_TYPES = ["BUY LIMIT", "SELL LIMIT"];
+
+function seedSignals() {
+  return [
+    {
+      id: 4, time: "08:52", pair: "XAU/USD (Or)", type: "BUY LIMIT",
+      price: "2 412.50", sl: "2 405.00", tp1: "2 418.00", tp2: "2 424.00", tp3: "2 431.00",
+      note: "Rebond attendu sur la zone de demande, RSI 44 en sortie de survente.",
+      hits: { tp1: true, tp2: false, tp3: false, sl: false },
+    },
+    {
+      id: 3, time: "08:10", pair: "GBP/USD", type: "SELL LIMIT",
+      price: "1.27340", sl: "1.27520", tp1: "1.27180", tp2: "1.27020", tp3: "1.26850",
+      note: "Rejet sur résistance, RSI 71 → surachat.",
+      hits: { tp1: true, tp2: true, tp3: true, sl: false },
+    },
+    {
+      id: 2, time: "07:31", pair: "EUR/USD", type: "BUY LIMIT",
+      price: "1.08760", sl: "1.08600", tp1: "1.08900", tp2: "1.09040", tp3: "1.09180",
+      note: "Tendance haussière forte, croisement EMA confirmé.",
+      hits: { tp1: false, tp2: false, tp3: false, sl: false },
+    },
+  ];
+}
+
+function signalState(hits) {
+  if (hits.sl) return { label: "SL TOUCHÉ", c: "text-[#EF4444]" };
+  if (hits.tp3) return { label: "TP3 ATTEINT", c: "text-[#F0B429]" };
+  if (hits.tp2) return { label: "TP2 ATTEINT", c: "text-[#F0B429]" };
+  if (hits.tp1) return { label: "TP1 ATTEINT", c: "text-[#F0B429]" };
+  return { label: "EN COURS", c: "text-[#9A9A9A]" };
+}
+
+const TypeBadge = ({ type }) => {
+  const isBuy = type.startsWith("BUY");
+  const c = isBuy ? "text-[#22C55E] bg-[#22C55E]/10 border-[#22C55E]/30" : "text-[#EF4444] bg-[#EF4444]/10 border-[#EF4444]/30";
+  const iconName = isBuy ? "trending-up" : "trending-down";
+  return (
+    <span className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-semibold tracking-wide ${c}`}>
+      <LIcon name={iconName} size={13} strokeWidth={2.5} /> {type}
+    </span>
+  );
+};
+
+const StatePill = ({ hits }) => {
+  const s = signalState(hits);
+  if (s.label === "EN COURS")
+    return (
+      <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#9A9A9A]">
+        <span className="relative flex h-1.5 w-1.5">
+          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#9A9A9A] opacity-60"></span>
+          <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-[#9A9A9A]"></span>
+        </span>
+        {s.label}
+      </span>
+    );
+  return <span className={`text-[11px] font-semibold ${s.c}`}>{s.label} {s.label !== "SL TOUCHÉ" ? "✓" : "✕"}</span>;
+};
+
+function PriceLevels({ s }) {
+  const rows = [
+    { label: "Entrée", value: s.price, hit: false, gold: true },
+    { label: "TP1", value: s.tp1, hit: s.hits.tp1 },
+    { label: "TP2", value: s.tp2, hit: s.hits.tp2 },
+    { label: "TP3", value: s.tp3, hit: s.hits.tp3 },
+    { label: "SL", value: s.sl, hit: s.hits.sl, danger: true },
+  ];
+  return (
+    <div className="grid grid-cols-5 gap-1.5 mt-3">
+      {rows.map((r) => (
+        <div
+          key={r.label}
+          className={`rounded-lg border px-1.5 py-2 text-center ${
+            r.hit && r.danger ? "border-[#EF4444]/50 bg-[#EF4444]/10"
+            : r.hit ? "border-[#F0B429]/50 bg-[#F0B429]/10"
+            : r.gold ? "border-[#F0B429]/25 bg-[#F0B429]/[0.04]"
+            : "border-[#2A2A2A] bg-[#0A0A0B]"
+          }`}
+        >
+          <p className={`text-[9px] uppercase tracking-wide mb-0.5 ${r.danger ? "text-[#EF4444]/70" : r.gold ? "text-[#F0B429]/70" : "text-[#6E6E6E]"}`}>{r.label}</p>
+          <p className={`font-mono text-[11px] ${r.hit ? (r.danger ? "text-[#EF4444]" : "text-[#F0B429]") : "text-[#F2F0EA]"}`}>{r.value}</p>
+          {r.hit && <LIcon name="check" size={10} className={`mx-auto mt-0.5 ${r.danger ? "text-[#EF4444]" : "text-[#F0B429]"}`} />}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function GoldTicker() {
+  const items = ["XAU/USD · BUY LIMIT", "GBP/USD · SELL LIMIT", "EUR/USD · BUY LIMIT", "USD/JPY · SELL LIMIT"];
+  return (
+    <div className="relative overflow-hidden border-y border-[#2A2A2A] py-2.5" style={{ background: "linear-gradient(90deg, #161616, #1E1E1E 50%, #161616)" }}>
+      <div className="flex whitespace-nowrap animate-[ticker_26s_linear_infinite]">
+        {[...items, ...items, ...items].map((t, i) => (
+          <span key={i} className="mx-6 inline-flex items-center gap-2 font-mono text-[11px] tracking-wider text-[#9A9A9A]">
+            <span className="h-1 w-1 rounded-full bg-[#F0B429]" />
+            {t}
+          </span>
+        ))}
+      </div>
+      <style>{`@keyframes ticker { from { transform: translateX(0); } to { transform: translateX(-33.333%); } }`}</style>
+    </div>
+  );
+}
+
+function Logo({ size = 22 }) {
+  return (
+    <div className="flex items-center gap-2.5">
+      <div
+        className="relative flex items-center justify-center rounded-lg"
+        style={{ width: size + 16, height: size + 16, background: "linear-gradient(135deg, #F0B429, #C9930A)" }}
+      >
+        <LIcon name="crown" size={size - 2} className="text-[#0A0A0B]" strokeWidth={2.3} />
+      </div>
+      <span className="font-serif text-[19px] tracking-tight text-[#F2F0EA]">
+        GOLD<span className="text-[#F0B429]"> Signal</span>
+      </span>
+    </div>
+  );
+}
+
+const StepNumber = ({ n }) => (
+  <div
+    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full font-serif text-sm font-medium text-[#0A0A0B]"
+    style={{ background: "linear-gradient(135deg, #F0B429, #C9930A)" }}
+  >
+    {n}
+  </div>
+);
+
+function Landing({ goto }) {
+  return (
+    <div>
+      <header className="flex items-center justify-between px-6 py-5 max-w-5xl mx-auto">
+        <Logo />
+        <div className="flex items-center gap-3">
+          <button onClick={() => goto("login")} className="text-sm text-[#9A9A9A] hover:text-[#F2F0EA] transition-colors">Connexion</button>
+          <button
+            onClick={() => goto("signup")}
+            className="text-sm font-semibold px-4 py-2 rounded-full text-[#0A0A0B] transition-transform hover:scale-[1.03]"
+            style={{ background: "linear-gradient(135deg, #F0B429, #C9930A)" }}
+          >
+            S'inscrire
+          </button>
+        </div>
+      </header>
+
+      <section className="max-w-5xl mx-auto px-6 pt-10 pb-14 relative overflow-hidden">
+        <div className="absolute -top-24 -right-24 h-72 w-72 rounded-full opacity-20 blur-3xl" style={{ background: "radial-gradient(circle, #F0B429, transparent 70%)" }} />
+        <div className="relative">
+          <div className="inline-flex items-center gap-2 rounded-full border border-[#2A2A2A] bg-[#161616] px-3 py-1 text-[11px] text-[#9A9A9A] mb-6">
+            <LIcon name="sparkles" size={12} className="text-[#F0B429]" /> Accès gratuit via notre partenaire
+          </div>
+          <h1 className="font-serif text-[42px] sm:text-[54px] leading-[1.06] text-[#F2F0EA] max-w-2xl">
+            Des signaux <span style={{ background: "linear-gradient(135deg, #F0B429, #D4941E)", WebkitBackgroundClip: "text", backgroundClip: "text", color: "transparent" }} className="italic">en or</span>, disponibles en direct sur le site.
+          </h1>
+          <p className="mt-5 max-w-lg text-[#9A9A9A] text-[15px] leading-relaxed">
+            Pas d'abonnement à payer. Ouvrez un compte via notre lien partenaire, faites-le vérifier,
+            et accédez aux signaux BUY/SELL publiés avec leur explication.
+          </p>
+          <div className="mt-8 flex flex-wrap items-center gap-4">
+            <button
+              onClick={() => goto("signup")}
+              className="inline-flex items-center gap-2 font-semibold px-5 py-3 rounded-full text-[#0A0A0B] transition-transform hover:scale-[1.03]"
+              style={{ background: "linear-gradient(135deg, #F0B429, #C9930A)" }}
+            >
+              Débloquer l'accès <LIcon name="arrow-right" size={16} />
+            </button>
+            <button onClick={() => goto("login")} className="text-sm text-[#F2F0EA] border-b border-[#2A2A2A] hover:border-[#F0B429] transition-colors pb-0.5">
+              J'ai déjà un compte
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <GoldTicker />
+
+      <section className="max-w-5xl mx-auto px-6 py-16">
+        <h2 className="font-serif text-2xl text-[#F2F0EA] mb-8">Comment obtenir l'accès</h2>
+        <div className="grid sm:grid-cols-2 gap-5">
+          {[
+            { n: 1, title: "Inscrivez-vous", body: "Créez votre compte GOLD Signal avec un nom d'utilisateur." },
+            { n: 2, title: "Ouvrez un compte partenaire", body: "Inscrivez-vous chez le courtier via notre lien officiel." },
+            { n: 3, title: "Soumettez votre ID", body: "Indiquez l'identifiant (UID) de votre compte pour vérification." },
+            { n: 4, title: "Accédez aux signaux", body: "Une fois validé, les signaux BUY/SELL apparaissent directement sur le site." },
+          ].map((s) => (
+            <div key={s.n} className="flex gap-4 rounded-2xl border border-[#2A2A2A] bg-[#161616] p-5">
+              <StepNumber n={s.n} />
+              <div>
+                <h3 className="text-[#F2F0EA] font-medium text-[15px] mb-1">{s.title}</h3>
+                <p className="text-[#9A9A9A] text-[13px] leading-relaxed">{s.body}</p>
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <section className="max-w-5xl mx-auto px-6 pb-20 grid sm:grid-cols-3 gap-6">
+        {[
+          { icon: "clock", title: "Signal en temps réel", body: "Chaque signal apparaît instantanément sur le site dès qu'il est publié." },
+          { icon: "shield-check", title: "Explication incluse", body: "Pas seulement BUY/SELL — chaque signal est accompagné d'une justification." },
+          { icon: "users", title: "Communauté vérifiée", body: "Seuls les membres au compte partenaire validé ont accès aux signaux." },
+        ].map((f, i) => (
+          <div key={i} className="rounded-2xl border border-[#2A2A2A] bg-[#161616] p-5">
+            <LIcon name={f.icon} size={20} className="text-[#F0B429] mb-3" />
+            <h3 className="text-[#F2F0EA] font-medium text-[15px] mb-1.5">{f.title}</h3>
+            <p className="text-[#9A9A9A] text-[13px] leading-relaxed">{f.body}</p>
+          </div>
+        ))}
+      </section>
+
+      <footer className="max-w-5xl mx-auto px-6 py-8 border-t border-[#2A2A2A] flex items-center justify-between">
+        <span className="text-[11px] text-[#6E6E6E]">© {new Date().getFullYear()} GOLD Signal</span>
+        <button onClick={() => goto("admin")} className="text-[11px] text-[#6E6E6E] hover:text-[#9A9A9A] transition-colors">Administration</button>
+      </footer>
+    </div>
+  );
+}
+
+function AuthForm({ mode, goto, onAuth }) {
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const isSignup = mode === "signup";
+
+  return (
+    <div className="min-h-screen flex items-center justify-center px-6">
+      <div className="w-full max-w-sm">
+        <button onClick={() => goto("landing")} className="text-[#9A9A9A] text-sm mb-8 hover:text-[#F2F0EA]">← Retour</button>
+        <Logo />
+        <h1 className="font-serif text-2xl text-[#F2F0EA] mt-8 mb-1">{isSignup ? "Créer un compte" : "Connexion"}</h1>
+        <p className="text-[#9A9A9A] text-[13px] mb-7">
+          {isSignup ? "La vérification du compte partenaire suivra cette étape." : "Entrez vos identifiants."}
+        </p>
+
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            onAuth({ username: username || "invité_92" });
+            goto(isSignup ? "verify" : "status");
+          }}
+          className="space-y-3.5"
+        >
+          <div>
+            <label className="text-[11px] uppercase tracking-wide text-[#9A9A9A]">Nom d'utilisateur</label>
+            <input
+              value={username} onChange={(e) => setUsername(e.target.value)} required
+              placeholder="ex. trader_or92"
+              className="mt-1.5 w-full bg-[#161616] border border-[#2A2A2A] rounded-lg px-3.5 py-2.5 text-[#F2F0EA] text-sm placeholder:text-[#6E6E6E] focus:outline-none focus:border-[#F0B429] transition-colors"
+            />
+            <p className="mt-1.5 text-[11px] text-[#6E6E6E]">Aucune donnée personnelle requise — restez anonyme.</p>
+          </div>
+          <div>
+            <label className="text-[11px] uppercase tracking-wide text-[#9A9A9A]">Mot de passe</label>
+            <input
+              value={password} onChange={(e) => setPassword(e.target.value)} required type="password"
+              placeholder="••••••••"
+              className="mt-1.5 w-full bg-[#161616] border border-[#2A2A2A] rounded-lg px-3.5 py-2.5 text-[#F2F0EA] text-sm placeholder:text-[#6E6E6E] focus:outline-none focus:border-[#F0B429] transition-colors"
+            />
+          </div>
+          <button
+            type="submit"
+            className="w-full font-semibold rounded-lg py-2.5 text-sm text-[#0A0A0B] mt-2 transition-transform hover:scale-[1.01]"
+            style={{ background: "linear-gradient(135deg, #F0B429, #C9930A)" }}
+          >
+            {isSignup ? "Continuer → Vérification" : "Se connecter"}
+          </button>
+        </form>
+
+        <p className="text-center text-[13px] text-[#9A9A9A] mt-6">
+          {isSignup ? "Déjà un compte ? " : "Pas encore de compte ? "}
+          <button onClick={() => goto(isSignup ? "login" : "signup")} className="text-[#F0B429] hover:underline">
+            {isSignup ? "Se connecter" : "S'inscrire"}
+          </button>
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function Verify({ goto, submitVerification }) {
+  const [broker, setBroker] = useState(BROKERS[0]);
+  const [uid, setUid] = useState("");
+  const [fileName, setFileName] = useState("");
+  const [sent, setSent] = useState(false);
+  const fileRef = useRef(null);
+  const refLink = "https://justmarkets.com/register?ref=GOLDSIGNAL92";
+
+  if (sent) {
+    return (
+      <div className="min-h-screen flex items-center justify-center px-6">
+        <div className="max-w-sm text-center">
+          <div className="mx-auto mb-5 flex h-14 w-14 items-center justify-center rounded-full" style={{ background: "radial-gradient(circle, #F0B42933, transparent)" }}>
+            <LIcon name="hourglass" className="text-[#F0B429]" size={24} />
+          </div>
+          <h1 className="font-serif text-2xl text-[#F2F0EA] mb-2">Vérification envoyée</h1>
+          <p className="text-[#9A9A9A] text-sm leading-relaxed">
+            Votre identifiant partenaire va être vérifié manuellement sur le tableau de bord du courtier.
+            Une fois confirmé, les signaux seront débloqués sur le site.
+          </p>
+          <button onClick={() => goto("status")} className="mt-7 inline-flex items-center gap-1.5 text-sm text-[#F0B429] hover:underline">
+            Voir le statut de mon compte <LIcon name="chevron-right" size={14} />
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen px-6 py-10">
+      <div className="max-w-md mx-auto">
+        <button onClick={() => goto("landing")} className="text-[#9A9A9A] text-sm mb-6 hover:text-[#F2F0EA]">← Retour</button>
+        <h1 className="font-serif text-2xl text-[#F2F0EA] mb-1">Vérification partenaire</h1>
+        <p className="text-[#9A9A9A] text-[13px] mb-6">Aucun paiement — un compte ouvert via notre lien suffit.</p>
+
+        <div className="rounded-2xl border border-[#2A2A2A] bg-[#161616] p-5 mb-4">
+          <p className="text-[11px] uppercase tracking-wide text-[#9A9A9A] mb-2">Courtier</p>
+          <select value={broker} onChange={(e) => setBroker(e.target.value)}
+            className="w-full bg-[#0A0A0B] border border-[#2A2A2A] rounded-lg px-3 py-2 text-[#F2F0EA] text-sm focus:outline-none focus:border-[#F0B429]">
+            {BROKERS.map((b) => <option key={b}>{b}</option>)}
+          </select>
+
+          <p className="text-[11px] uppercase tracking-wide text-[#9A9A9A] mt-4 mb-2">Étape 1 — Inscrivez-vous via ce lien</p>
+          <div className="flex items-center justify-between bg-[#0A0A0B] rounded-lg px-3.5 py-3 border border-[#2A2A2A] gap-2">
+            <span className="font-mono text-[#F2F0EA] text-[12px] truncate">{refLink}</span>
+            <LIcon name="copy" size={14} className="text-[#9A9A9A] shrink-0" />
+          </div>
+          <a href="#" onClick={(e) => e.preventDefault()} className="mt-2 inline-flex items-center gap-1.5 text-xs text-[#F0B429] hover:underline">
+            Ouvrir le lien d'inscription <LIcon name="external-link" size={12} />
+          </a>
+
+          <p className="text-[11px] uppercase tracking-wide text-[#9A9A9A] mt-5 mb-2">Étape 2 — Votre identifiant (UID)</p>
+          <div className="flex items-center gap-2 bg-[#0A0A0B] border border-[#2A2A2A] rounded-lg px-3 py-2.5 focus-within:border-[#F0B429]">
+            <LIcon name="key-round" size={14} className="text-[#9A9A9A] shrink-0" />
+            <input value={uid} onChange={(e) => setUid(e.target.value)} placeholder="Ex. 84512093"
+              className="w-full bg-transparent text-[#F2F0EA] text-sm placeholder:text-[#6E6E6E] focus:outline-none font-mono" />
+          </div>
+
+          <p className="text-[11px] uppercase tracking-wide text-[#9A9A9A] mt-4 mb-2">Étape 3 — Capture d'écran (facultatif)</p>
+          <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={(e) => setFileName(e.target.files?.[0]?.name || "")} />
+          <button onClick={() => fileRef.current?.click()}
+            className="w-full flex items-center justify-center gap-2 rounded-lg border border-dashed border-[#2A2A2A] hover:border-[#F0B429] py-3 text-sm text-[#9A9A9A] transition-colors">
+            <LIcon name="upload" size={15} /> {fileName || "Ajouter une capture du profil"}
+          </button>
+        </div>
+
+        <button
+          onClick={() => { submitVerification({ broker, uid }); setSent(true); }}
+          disabled={!uid}
+          className="w-full disabled:opacity-40 disabled:cursor-not-allowed text-[#0A0A0B] font-semibold rounded-lg py-3 text-sm flex items-center justify-center gap-2 transition-transform hover:scale-[1.01]"
+          style={{ background: "linear-gradient(135deg, #F0B429, #C9930A)" }}
+        >
+          <LIcon name="send" size={15} /> Envoyer pour vérification
+        </button>
+        <p className="text-center text-[11px] text-[#6E6E6E] mt-3">Vérifié manuellement sur le tableau de bord partenaire — pas automatique.</p>
+      </div>
+    </div>
+  );
+}
+
+function Status({ user, signals, goto, logout }) {
+  const approved = user?.approved;
+
+  return (
+    <div className="min-h-screen">
+      <header className="flex items-center justify-between px-6 py-5 max-w-3xl mx-auto border-b border-[#2A2A2A]">
+        <Logo size={18} />
+        <div className="flex items-center gap-4">
+          <span className="text-xs text-[#9A9A9A] hidden sm:inline">{user?.username}</span>
+          <button onClick={logout} className="text-[#9A9A9A] hover:text-[#F2F0EA] transition-colors"><LIcon name="log-out" size={16} /></button>
+        </div>
+      </header>
+
+      {!approved ? (
+        <div className="max-w-3xl mx-auto px-6 py-16 text-center">
+          <div className="mx-auto mb-5 flex h-14 w-14 items-center justify-center rounded-full bg-[#161616] border border-[#2A2A2A]">
+            <LIcon name="hourglass" className="text-[#9A9A9A]" size={22} />
+          </div>
+          <h1 className="font-serif text-2xl text-[#F2F0EA] mb-2">En attente de validation</h1>
+          <p className="text-[#9A9A9A] text-sm max-w-sm mx-auto leading-relaxed">
+            Votre identifiant partenaire est en cours de vérification. Les signaux apparaîtront
+            ici dès que ce sera confirmé.
+          </p>
+          <button onClick={() => goto("verify")} className="mt-6 text-sm text-[#F0B429] hover:underline">Soumettre mon identifiant</button>
+        </div>
+      ) : (
+        <div className="max-w-2xl mx-auto px-6 py-10">
+          <div className="flex items-center justify-between mb-6">
+            <h1 className="font-serif text-2xl text-[#F2F0EA]">Signaux</h1>
+            <span className="inline-flex items-center gap-1.5 text-xs text-[#F0B429]"><LIcon name="badge-check" size={14} /> Compte vérifié</span>
+          </div>
+          <div className="space-y-3">
+            {signals.map((s) => (
+              <div key={s.id} className={`rounded-2xl border p-4 ${signalState(s.hits).label === "EN COURS" ? "border-[#F0B429]/25" : "border-[#2A2A2A]"} bg-[#161616]`} style={signalState(s.hits).label === "EN COURS" ? { boxShadow: "0 0 24px -8px #F0B42940" } : {}}>
+                <div className="flex items-center justify-between mb-2.5">
+                  <div className="flex items-center gap-2.5">
+                    <span className="font-mono text-xs text-[#9A9A9A]">{s.time}</span>
+                    <span className="text-[#F2F0EA] text-sm font-medium">{s.pair}</span>
+                  </div>
+                  <StatePill hits={s.hits} />
+                </div>
+                <div className="mb-1"><TypeBadge type={s.type} /></div>
+                <p className="text-[#9A9A9A] text-[13px] leading-relaxed mt-2">{s.note}</p>
+                <PriceLevels s={s} />
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function AdminGate({ onUnlock, goto }) {
+  const [pwd, setPwd] = useState("");
+  const [error, setError] = useState(false);
+  const ADMIN_HASH = "93b7708776124c09e13c1aa987bca0c7bd77d41f44e2754b97adcef7e606b604";
+
+  async function sha256(text) {
+    const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+    return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, "0")).join("");
+  }
+
+  return (
+    <div className="min-h-screen flex items-center justify-center px-6">
+      <div className="w-full max-w-sm">
+        <button onClick={() => goto("landing")} className="text-[#9A9A9A] text-sm mb-8 hover:text-[#F2F0EA]">← Retour</button>
+        <div className="flex items-center gap-2.5 mb-2">
+          <div className="flex h-10 w-10 items-center justify-center rounded-lg" style={{ background: "linear-gradient(135deg, #F0B429, #C9930A)" }}>
+            <LIcon name="key-round" size={18} className="text-[#0A0A0B]" />
+          </div>
+          <h1 className="font-serif text-2xl text-[#F2F0EA]">Accès Admin</h1>
+        </div>
+        <p className="text-[#9A9A9A] text-[13px] mb-6">Réservé à l'administrateur de GOLD Signal.</p>
+
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            const hash = await sha256(pwd);
+            if (hash === ADMIN_HASH) { setError(false); onUnlock(); }
+            else setError(true);
+          }}
+          className="space-y-3.5"
+        >
+          <div>
+            <label className="text-[11px] uppercase tracking-wide text-[#9A9A9A]">Mot de passe admin</label>
+            <input
+              value={pwd} onChange={(e) => { setPwd(e.target.value); setError(false); }} required type="password"
+              placeholder="••••••••"
+              className={`mt-1.5 w-full bg-[#161616] border rounded-lg px-3.5 py-2.5 text-[#F2F0EA] text-sm placeholder:text-[#6E6E6E] focus:outline-none transition-colors ${error ? "border-[#EF4444]" : "border-[#2A2A2A] focus:border-[#F0B429]"}`}
+            />
+            {error && <p className="mt-1.5 text-[11px] text-[#EF4444]">Mot de passe incorrect.</p>}
+          </div>
+          <button
+            type="submit"
+            className="w-full font-semibold rounded-lg py-2.5 text-sm text-[#0A0A0B] mt-2 transition-transform hover:scale-[1.01]"
+            style={{ background: "linear-gradient(135deg, #F0B429, #C9930A)" }}
+          >
+            Déverrouiller
+          </button>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+function Admin({ goto, signals, addSignal, pending, approve, toggleHit, lockAdmin }) {
+  const [pair, setPair] = useState("XAU/USD (Or)");
+  const [type, setType] = useState("BUY LIMIT");
+  const [price, setPrice] = useState("");
+  const [sl, setSl] = useState("");
+  const [tp1, setTp1] = useState("");
+  const [tp2, setTp2] = useState("");
+  const [tp3, setTp3] = useState("");
+  const [note, setNote] = useState("");
+  const [published, setPublished] = useState(null);
+
+  const resetForm = () => { setPrice(""); setSl(""); setTp1(""); setTp2(""); setTp3(""); setNote(""); };
+
+  return (
+    <div className="min-h-screen">
+      <header className="flex items-center justify-between px-6 py-5 max-w-4xl mx-auto border-b border-[#2A2A2A]">
+        <div className="flex items-center gap-2.5">
+          <Logo size={18} />
+          <span className="text-[10px] uppercase tracking-wide text-[#F0B429] border border-[#F0B429]/30 rounded-full px-2 py-0.5">Admin</span>
+        </div>
+        <button onClick={() => { lockAdmin(); goto("landing"); }} className="text-[#9A9A9A] hover:text-[#F2F0EA] text-sm">Quitter</button>
+      </header>
+
+      <div className="max-w-4xl mx-auto px-6 py-8 grid md:grid-cols-2 gap-8">
+        <div>
+          <h2 className="font-serif text-xl text-[#F2F0EA] mb-4">Publier un signal</h2>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const sig = { pair, type, price, sl, tp1, tp2, tp3, note, hits: { tp1: false, tp2: false, tp3: false, sl: false } };
+              addSignal(sig);
+              setPublished({ ...sig, time: new Date().toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }) });
+              resetForm();
+            }}
+            className="space-y-3.5 rounded-2xl border border-[#2A2A2A] bg-[#161616] p-5"
+          >
+            <div>
+              <label className="text-[11px] uppercase tracking-wide text-[#9A9A9A]">Paire</label>
+              <select value={pair} onChange={(e) => setPair(e.target.value)}
+                className="mt-1.5 w-full bg-[#0A0A0B] border border-[#2A2A2A] rounded-lg px-3 py-2 text-[#F2F0EA] text-sm focus:outline-none focus:border-[#F0B429]">
+                {["XAU/USD (Or)", "EUR/USD", "GBP/USD", "USD/JPY"].map((p) => <option key={p}>{p}</option>)}
+              </select>
+            </div>
+
+            <div>
+              <label className="text-[11px] uppercase tracking-wide text-[#9A9A9A]">Type d'ordre</label>
+              <div className="mt-1.5 flex gap-2">
+                {ORDER_TYPES.map((t) => (
+                  <button key={t} type="button" onClick={() => setType(t)}
+                    className={`flex-1 rounded-lg border py-2 text-xs font-semibold transition-colors ${type === t ? (t.startsWith("BUY") ? "border-[#22C55E] text-[#22C55E] bg-[#22C55E]/10" : "border-[#EF4444] text-[#EF4444] bg-[#EF4444]/10") : "border-[#2A2A2A] text-[#9A9A9A]"}`}>
+                    {t}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <label className="text-[11px] uppercase tracking-wide text-[#9A9A9A]">Prix d'entrée</label>
+              <input value={price} onChange={(e) => setPrice(e.target.value)} required placeholder="Ex. 2 412.50"
+                className="mt-1.5 w-full bg-[#0A0A0B] border border-[#2A2A2A] rounded-lg px-3 py-2 text-[#F2F0EA] text-sm font-mono placeholder:text-[#6E6E6E] focus:outline-none focus:border-[#F0B429]" />
+            </div>
+
+            <div>
+              <label className="text-[11px] uppercase tracking-wide text-[#EF4444]/80 flex items-center gap-1"><LIcon name="shield-alert" size={11} /> Stop Loss</label>
+              <input value={sl} onChange={(e) => setSl(e.target.value)} required placeholder="Ex. 2 405.00"
+                className="mt-1.5 w-full bg-[#0A0A0B] border border-[#2A2A2A] rounded-lg px-3 py-2 text-[#F2F0EA] text-sm font-mono placeholder:text-[#6E6E6E] focus:outline-none focus:border-[#EF4444]" />
+            </div>
+
+            <div className="grid grid-cols-3 gap-2">
+              <div>
+                <label className="text-[11px] uppercase tracking-wide text-[#F0B429]/80 flex items-center gap-1"><LIcon name="target" size={11} /> TP1</label>
+                <input value={tp1} onChange={(e) => setTp1(e.target.value)} required placeholder="—"
+                  className="mt-1.5 w-full bg-[#0A0A0B] border border-[#2A2A2A] rounded-lg px-2.5 py-2 text-[#F2F0EA] text-xs font-mono placeholder:text-[#6E6E6E] focus:outline-none focus:border-[#F0B429]" />
+              </div>
+              <div>
+                <label className="text-[11px] uppercase tracking-wide text-[#F0B429]/80">TP2</label>
+                <input value={tp2} onChange={(e) => setTp2(e.target.value)} required placeholder="—"
+                  className="mt-1.5 w-full bg-[#0A0A0B] border border-[#2A2A2A] rounded-lg px-2.5 py-2 text-[#F2F0EA] text-xs font-mono placeholder:text-[#6E6E6E] focus:outline-none focus:border-[#F0B429]" />
+              </div>
+              <div>
+                <label className="text-[11px] uppercase tracking-wide text-[#F0B429]/80">TP3</label>
+                <input value={tp3} onChange={(e) => setTp3(e.target.value)} required placeholder="—"
+                  className="mt-1.5 w-full bg-[#0A0A0B] border border-[#2A2A2A] rounded-lg px-2.5 py-2 text-[#F2F0EA] text-xs font-mono placeholder:text-[#6E6E6E] focus:outline-none focus:border-[#F0B429]" />
+              </div>
+            </div>
+
+            <div>
+              <label className="text-[11px] uppercase tracking-wide text-[#9A9A9A]">Justification</label>
+              <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} required
+                placeholder="Ex. : Rebond sur zone de demande, RSI 44..."
+                className="mt-1.5 w-full bg-[#0A0A0B] border border-[#2A2A2A] rounded-lg px-3 py-2 text-[#F2F0EA] text-sm placeholder:text-[#6E6E6E] focus:outline-none focus:border-[#F0B429] resize-none" />
+            </div>
+            <button type="submit"
+              className="w-full font-semibold rounded-lg py-2.5 text-sm text-[#0A0A0B] flex items-center justify-center gap-2 transition-transform hover:scale-[1.01]"
+              style={{ background: "linear-gradient(135deg, #F0B429, #C9930A)" }}>
+              <LIcon name="send" size={14} /> Publier le signal
+            </button>
+          </form>
+
+          {published && (
+            <div className="mt-4 rounded-2xl border border-[#F0B429]/30 bg-[#F0B429]/[0.06] p-4">
+              <p className="text-[11px] text-[#F0B429] font-medium mb-2 flex items-center gap-1.5"><LIcon name="check" size={13} /> Publié sur le site</p>
+              <div className="rounded-xl bg-[#0A0A0B] border border-[#2A2A2A] p-3.5">
+                <div className="flex items-center justify-between mb-1.5">
+                  <span className="text-[#F2F0EA] text-sm font-medium">{published.pair}</span>
+                  <TypeBadge type={published.type} />
+                </div>
+                <p className="text-[#9A9A9A] text-xs leading-relaxed">{published.note}</p>
+                <p className="text-[#6E6E6E] text-[10px] mt-2 font-mono">Publié à {published.time}</p>
+              </div>
+            </div>
+          )}
+
+          <div className="mt-6">
+            <p className="text-[11px] uppercase tracking-wide text-[#9A9A9A] mb-2.5">Signaux actifs — pointer les niveaux touchés</p>
+            <div className="space-y-3">
+              {signals.map((s) => (
+                <div key={s.id} className="rounded-xl bg-[#161616] border border-[#2A2A2A] p-3.5">
+                  <div className="flex items-center justify-between mb-1">
+                    <span className="text-[#F2F0EA] text-sm font-mono">{s.time} · {s.pair}</span>
+                    <TypeBadge type={s.type} />
+                  </div>
+                  <PriceLevels s={s} />
+                  <div className="flex gap-1.5 mt-2.5">
+                    {["tp1", "tp2", "tp3"].map((lvl) => (
+                      <button key={lvl} onClick={() => toggleHit(s.id, lvl)}
+                        className={`flex-1 flex items-center justify-center gap-1 rounded-lg border py-1.5 text-[11px] font-medium transition-colors ${s.hits[lvl] ? "border-[#F0B429]/50 bg-[#F0B429]/15 text-[#F0B429]" : "border-[#2A2A2A] text-[#9A9A9A] hover:border-[#F0B429]/40"}`}>
+                        <LIcon name="crosshair" size={11} /> {lvl.toUpperCase()} {s.hits[lvl] ? "✓" : "touché"}
+                      </button>
+                    ))}
+                    <button onClick={() => toggleHit(s.id, "sl")}
+                      className={`flex-1 flex items-center justify-center gap-1 rounded-lg border py-1.5 text-[11px] font-medium transition-colors ${s.hits.sl ? "border-[#EF4444]/50 bg-[#EF4444]/15 text-[#EF4444]" : "border-[#2A2A2A] text-[#9A9A9A] hover:border-[#EF4444]/40"}`}>
+                      <LIcon name="shield-alert" size={11} /> SL {s.hits.sl ? "✓" : "touché"}
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        <div>
+          <h2 className="font-serif text-xl text-[#F2F0EA] mb-4">Vérifications en attente</h2>
+          <div className="space-y-3">
+            {pending.length === 0 && (
+              <p className="text-[#6E6E6E] text-sm rounded-2xl border border-dashed border-[#2A2A2A] p-6 text-center">Aucune demande en attente.</p>
+            )}
+            {pending.map((p) => (
+              <div key={p.id} className="rounded-2xl border border-[#2A2A2A] bg-[#161616] p-4">
+                <div className="flex items-center justify-between mb-1">
+                  <span className="text-[#F2F0EA] text-sm font-medium">{p.username}</span>
+                  <span className="text-[10px] text-[#9A9A9A] uppercase">{p.broker}</span>
+                </div>
+                <p className="text-[#6E6E6E] text-xs mb-3 font-mono">UID : {p.uid}</p>
+                <div className="flex gap-2">
+                  <button onClick={() => approve(p.id, true)} className="flex-1 flex items-center justify-center gap-1.5 rounded-lg bg-[#22C55E]/10 border border-[#22C55E]/30 text-[#22C55E] text-xs py-2 hover:bg-[#22C55E]/20">
+                    <LIcon name="check" size={13} /> Valider
+                  </button>
+                  <button onClick={() => approve(p.id, false)} className="flex-1 flex items-center justify-center gap-1.5 rounded-lg bg-[#EF4444]/10 border border-[#EF4444]/30 text-[#EF4444] text-xs py-2 hover:bg-[#EF4444]/20">
+                    <LIcon name="x" size={13} /> Refuser
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function App() {
+  const [page, setPage] = useState("landing");
+  const [user, setUser] = useState(null);
+  const [signals, setSignals] = useState(seedSignals());
+  const [pending, setPending] = useState([]);
+  const [adminUnlocked, setAdminUnlocked] = useState(false);
+
+  const goto = (p) => { setPage(p); window.scrollTo?.(0, 0); };
+
+  const onAuth = (u) => setUser({ ...u, approved: false });
+
+  const submitVerification = ({ broker, uid }) => {
+    setPending((prev) => [...prev, { id: Date.now(), username: user?.username || "invité_92", broker, uid }]);
+  };
+
+  const addSignal = (s) => {
+    setSignals((prev) => [{ id: Date.now(), time: new Date().toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }), ...s }, ...prev]);
+  };
+
+  const toggleHit = (id, level) => {
+    setSignals((prev) => prev.map((s) => (s.id === id ? { ...s, hits: { ...s.hits, [level]: !s.hits[level] } } : s)));
+  };
+
+  const approve = (id, ok) => {
+    setPending((prev) => prev.filter((p) => p.id !== id));
+    if (ok) setUser((u) => (u ? { ...u, approved: true } : u));
+  };
+
+  return (
+    <div className="min-h-screen bg-[#0A0A0B]" style={{ fontFamily: "'Inter', ui-sans-serif, system-ui" }}>
+      <style>{`
+        @import url('https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,500;0,9..144,600;1,9..144,500&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap');
+        .font-serif { font-family: 'Fraunces', serif; }
+        .font-mono { font-family: 'JetBrains Mono', monospace; }
+        ::selection { background: #F0B42933; }
+      `}</style>
+
+      {page === "landing" && <Landing goto={goto} />}
+      {page === "login" && <AuthForm mode="login" goto={goto} onAuth={(u) => setUser((prev) => prev || { ...u, approved: true })} />}
+      {page === "signup" && <AuthForm mode="signup" goto={goto} onAuth={onAuth} />}
+      {page === "verify" && <Verify goto={goto} submitVerification={submitVerification} />}
+      {page === "status" && <Status user={user || { username: "invité_92", approved: true }} signals={signals} goto={goto} logout={() => { setUser(null); goto("landing"); }} />}
+      {page === "admin" && (
+        adminUnlocked
+          ? <Admin goto={goto} signals={signals} addSignal={addSignal} pending={pending} approve={approve} toggleHit={toggleHit} lockAdmin={() => setAdminUnlocked(false)} />
+          : <AdminGate goto={goto} onUnlock={() => setAdminUnlocked(true)} />
+      )}
+    </div>
+  );
+}
+
+const root = ReactDOM.createRoot(document.getElementById("root"));
+root.render(<App />);
+</script>
+</body>
+</html>
